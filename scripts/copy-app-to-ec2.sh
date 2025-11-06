@@ -62,72 +62,40 @@ copy_files() {
     
     print_status "Copying measurement application files..."
     
-    # Create a temporary script that will copy all files
-    local temp_script=$(mktemp)
+    # Create individual files on the EC2 instance
+    copy_single_file $instance_id "database_connector.py" "src/measurement-app/database_connector.py"
+    copy_single_file $instance_id "latency_measurer.py" "src/measurement-app/latency_measurer.py"
+    copy_single_file $instance_id "results_manager.py" "src/measurement-app/results_manager.py"
+    copy_single_file $instance_id "test_orchestrator.py" "src/measurement-app/test_orchestrator.py"
     
-    cat > $temp_script << 'EOF'
-#!/bin/bash
-set -e
-
-# Create application directory
-sudo mkdir -p /opt/latency-test
-cd /opt/latency-test
-
-# Copy database_connector.py
-sudo tee database_connector.py > /dev/null << 'PYTHON_EOF'
-EOF
-    
-    # Append the actual Python file content
-    cat src/measurement-app/database_connector.py >> $temp_script
-    
-    cat >> $temp_script << 'EOF'
-PYTHON_EOF
-
-# Copy latency_measurer.py
-sudo tee latency_measurer.py > /dev/null << 'PYTHON_EOF'
-EOF
-    
-    cat src/measurement-app/latency_measurer.py >> $temp_script
-    
-    cat >> $temp_script << 'EOF'
-PYTHON_EOF
-
-# Copy results_manager.py
-sudo tee results_manager.py > /dev/null << 'PYTHON_EOF'
-EOF
-    
-    cat src/measurement-app/results_manager.py >> $temp_script
-    
-    cat >> $temp_script << 'EOF'
-PYTHON_EOF
-
-# Copy test_orchestrator.py
-sudo tee test_orchestrator.py > /dev/null << 'PYTHON_EOF'
-EOF
-    
-    cat src/measurement-app/test_orchestrator.py >> $temp_script
-    
-    cat >> $temp_script << 'EOF'
-PYTHON_EOF
-
-# Set permissions
-sudo chmod +x *.py
-sudo chown -R ec2-user:ec2-user /opt/latency-test
-
-echo "Files copied successfully"
-EOF
-    
-    # Execute the script on the EC2 instance
+    # Set permissions
     aws ssm send-command \
         --instance-ids $instance_id \
         --document-name "AWS-RunShellScript" \
-        --parameters "commands=[\"$(cat $temp_script)\"]" \
+        --parameters 'commands=["sudo chmod +x /opt/latency-test/*.py","sudo chown -R ec2-user:ec2-user /opt/latency-test"]' \
         --output text > /dev/null
     
-    # Clean up
-    rm $temp_script
-    
     print_success "Files copied to EC2 instance"
+}
+
+# Copy a single file
+copy_single_file() {
+    local instance_id=$1
+    local target_filename=$2
+    local source_file=$3
+    
+    print_status "Copying $target_filename..."
+    
+    # Create the file content as a base64 encoded string to avoid shell escaping issues
+    local file_content=$(base64 -w 0 "$source_file")
+    
+    aws ssm send-command \
+        --instance-ids $instance_id \
+        --document-name "AWS-RunShellScript" \
+        --parameters "commands=[\"sudo mkdir -p /opt/latency-test\",\"echo '$file_content' | base64 -d | sudo tee /opt/latency-test/$target_filename > /dev/null\"]" \
+        --output text > /dev/null
+    
+    sleep 2  # Wait a bit between file copies
 }
 
 # Verify files on instance

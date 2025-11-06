@@ -17,7 +17,7 @@ export interface TestConfiguration {
 export const DEFAULT_CONFIG: TestConfiguration = {
   region: 'ap-northeast-1',
   availabilityZones: ['ap-northeast-1c', 'ap-northeast-1d'],
-  instanceType: 't3.micro',
+  instanceType: 't4g.micro',
   dbInstanceClass: 'db.t3.micro',
   measurementCycles: 100,
   measurementsPerCycle: 10,

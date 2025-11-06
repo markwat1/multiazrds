@@ -14,50 +14,39 @@ export class NetworkStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props?: cdk.StackProps) {
     super(scope, id, props);
 
-    // VPC作成
+    // VPC作成（サブネット自動作成を無効化）
     this.vpc = new ec2.Vpc(this, 'RdsLatencyTestVpc', {
       ipAddresses: ec2.IpAddresses.cidr(DEFAULT_CONFIG.vpc.cidr),
       maxAzs: 2,
       enableDnsHostnames: true,
       enableDnsSupport: true,
-      subnetConfiguration: [
-        {
-          cidrMask: 24,
-          name: 'Public',
-          subnetType: ec2.SubnetType.PUBLIC,
-        },
-        {
-          cidrMask: 24,
-          name: 'Private1',
-          subnetType: ec2.SubnetType.PRIVATE_ISOLATED,
-        },
-        {
-          cidrMask: 24,
-          name: 'Private2',
-          subnetType: ec2.SubnetType.PRIVATE_ISOLATED,
-        }
-      ]
+      subnetConfiguration: [] // 空の配列でデフォルトサブネット作成を無効化
     });
 
     // 特定のAZにサブネットを作成
-    this.publicSubnet = new ec2.Subnet(this, 'PublicSubnet', {
-      vpc: this.vpc,
+    this.publicSubnet = new ec2.PublicSubnet(this, 'PublicSubnet', {
+      vpcId: this.vpc.vpcId,
       cidrBlock: DEFAULT_CONFIG.vpc.publicSubnetCidr,
       availabilityZone: DEFAULT_CONFIG.availabilityZones[0], // ap-northeast-1c
       mapPublicIpOnLaunch: true
     });
 
-    this.privateSubnet1 = new ec2.Subnet(this, 'PrivateSubnet1', {
-      vpc: this.vpc,
+    this.privateSubnet1 = new ec2.PrivateSubnet(this, 'PrivateSubnet1', {
+      vpcId: this.vpc.vpcId,
       cidrBlock: DEFAULT_CONFIG.vpc.privateSubnet1Cidr,
       availabilityZone: DEFAULT_CONFIG.availabilityZones[0] // ap-northeast-1c
     });
 
-    this.privateSubnet2 = new ec2.Subnet(this, 'PrivateSubnet2', {
-      vpc: this.vpc,
+    this.privateSubnet2 = new ec2.PrivateSubnet(this, 'PrivateSubnet2', {
+      vpcId: this.vpc.vpcId,
       cidrBlock: DEFAULT_CONFIG.vpc.privateSubnet2Cidr,
       availabilityZone: DEFAULT_CONFIG.availabilityZones[1] // ap-northeast-1d
     });
+
+    // VPCにサブネットを手動で追加
+    (this.vpc as any).publicSubnets = [this.publicSubnet];
+    (this.vpc as any).privateSubnets = [this.privateSubnet1, this.privateSubnet2];
+    (this.vpc as any).isolatedSubnets = [];
 
     // インターネットゲートウェイ
     const internetGateway = new ec2.CfnInternetGateway(this, 'InternetGateway');

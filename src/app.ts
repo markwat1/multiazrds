@@ -30,6 +30,8 @@ const databaseStack = new DatabaseStack(app, 'RdsLatencyTestDatabaseStack', {
   env,
   vpc: networkStack.vpc,
   rdsSecurityGroup: networkStack.rdsSecurityGroup,
+  privateSubnet1: networkStack.privateSubnet1,
+  privateSubnet2: networkStack.privateSubnet2,
   description: 'RDS instances for latency testing'
 });
 
@@ -40,6 +42,7 @@ const computeStack = new ComputeStack(app, 'RdsLatencyTestComputeStack', {
   resultsBucket: storageStack.resultsBucket,
   rdsInstances: databaseStack.rdsInstances,
   ec2SecurityGroup: networkStack.ec2SecurityGroup,
+  publicSubnet: networkStack.publicSubnet,
   description: 'EC2 instance for running latency tests'
 });
 

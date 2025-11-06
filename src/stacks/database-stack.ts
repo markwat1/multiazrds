@@ -8,6 +8,8 @@ import { DEFAULT_CONFIG } from '../config/test-config';
 export interface DatabaseStackProps extends cdk.StackProps {
   vpc: ec2.Vpc;
   rdsSecurityGroup: ec2.SecurityGroup;
+  privateSubnet1: ec2.Subnet;
+  privateSubnet2: ec2.Subnet;
 }
 
 export interface RDSInstanceInfo {
@@ -38,18 +40,7 @@ export class DatabaseStack extends cdk.Stack {
       vpc: props.vpc,
       description: 'Subnet group for RDS PostgreSQL instances',
       vpcSubnets: {
-        subnets: [
-          ec2.Subnet.fromSubnetId(this, 'PrivateSubnet1Ref', 
-            props.vpc.privateSubnets.find(subnet => 
-              subnet.availabilityZone === DEFAULT_CONFIG.availabilityZones[0]
-            )?.subnetId || ''
-          ),
-          ec2.Subnet.fromSubnetId(this, 'PrivateSubnet2Ref', 
-            props.vpc.privateSubnets.find(subnet => 
-              subnet.availabilityZone === DEFAULT_CONFIG.availabilityZones[1]
-            )?.subnetId || ''
-          )
-        ]
+        subnets: [props.privateSubnet1, props.privateSubnet2]
       }
     });
 
@@ -80,18 +71,14 @@ export class DatabaseStack extends cdk.Stack {
       instanceType: ec2.InstanceType.of(ec2.InstanceClass.T3, ec2.InstanceSize.MICRO),
       vpc: props.vpc,
       vpcSubnets: {
-        subnets: [
-          ec2.Subnet.fromSubnetId(this, 'RDS1Subnet', 
-            props.vpc.privateSubnets.find(subnet => 
-              subnet.availabilityZone === DEFAULT_CONFIG.availabilityZones[0]
-            )?.subnetId || ''
-          )
-        ]
+        subnets: [props.privateSubnet1]
       },
       securityGroups: [rdsSecurityGroup],
       subnetGroup: dbSubnetGroup,
       parameterGroup: parameterGroup,
-      credentials: rds.Credentials.fromSecret(this.dbCredentials),
+      credentials: rds.Credentials.fromGeneratedSecret('testuser', {
+        secretName: 'rds-latency-test-credentials-1'
+      }),
       databaseName: 'latencytest',
       allocatedStorage: 20,
       storageType: rds.StorageType.GP2,
@@ -111,18 +98,14 @@ export class DatabaseStack extends cdk.Stack {
       instanceType: ec2.InstanceType.of(ec2.InstanceClass.T3, ec2.InstanceSize.MICRO),
       vpc: props.vpc,
       vpcSubnets: {
-        subnets: [
-          ec2.Subnet.fromSubnetId(this, 'RDS2Subnet', 
-            props.vpc.privateSubnets.find(subnet => 
-              subnet.availabilityZone === DEFAULT_CONFIG.availabilityZones[1]
-            )?.subnetId || ''
-          )
-        ]
+        subnets: [props.privateSubnet2]
       },
       securityGroups: [rdsSecurityGroup],
       subnetGroup: dbSubnetGroup,
       parameterGroup: parameterGroup,
-      credentials: rds.Credentials.fromSecret(this.dbCredentials),
+      credentials: rds.Credentials.fromGeneratedSecret('testuser', {
+        secretName: 'rds-latency-test-credentials-2'
+      }),
       databaseName: 'latencytest',
       allocatedStorage: 20,
       storageType: rds.StorageType.GP2,
@@ -154,7 +137,7 @@ export class DatabaseStack extends cdk.Stack {
     });
 
     new cdk.CfnOutput(this, 'ParameterGroupName', {
-      value: parameterGroup.parameterGroupName,
+      value: parameterGroup.node.id,
       description: 'PostgreSQL Parameter Group Name'
     });
 
