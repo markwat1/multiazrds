@@ -1,424 +1,604 @@
 # デプロイメントガイド
 
-このドキュメントでは、AWS RDS Latency Testシステムの詳細なデプロイメント手順を説明します。
+## 概要
 
-## 前提条件の確認
+このガイドでは、AWS RDS Latency Testシステムの詳細なデプロイメント手順を説明します。本システムは複数のCDKスタックで構成されており、適切な順序でデプロイする必要があります。
 
-### 1. AWS環境の準備
+## 前提条件
 
-#### AWS CLIの設定確認
+### システム要件
+
+- **Node.js**: 18.x 以上
+- **npm**: 8.x 以上
+- **AWS CLI**: 2.x 以上
+- **AWS CDK CLI**: 2.x 以上
+- **Python**: 3.9 以上（測定アプリケーション用）
+
+### AWS要件
+
+- **リージョン**: ap-northeast-1（東京）
+- **アカウント**: CDKブートストラップ済み
+- **権限**: 以下のサービスへの管理者権限
+  - EC2（VPC、インスタンス、セキュリティグループ）
+  - RDS（インスタンス、サブネットグループ）
+  - S3（バケット作成・管理）
+  - IAM（ロール・ポリシー作成）
+  - Secrets Manager（シークレット管理）
+  - CloudFormation（スタック管理）
+  - Systems Manager（SSM）
+
+### 必要なIAM権限
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "ec2:*",
+        "rds:*",
+        "s3:*",
+        "iam:*",
+        "secretsmanager:*",
+        "cloudformation:*",
+        "ssm:*",
+        "logs:*"
+      ],
+      "Resource": "*"
+    }
+  ]
+}
+```
+
+## 事前準備
+
+### 1. 環境の確認
+
 ```bash
-# AWS認証情報の確認
+# Node.jsバージョン確認
+node --version  # v18.x.x 以上
+
+# AWS CLI設定確認
+aws --version   # aws-cli/2.x.x 以上
 aws sts get-caller-identity
 
-# 出力例:
-# {
-#     "UserId": "AIDACKCEVSQ6C2EXAMPLE",
-#     "Account": "123456789012",
-#     "Arn": "arn:aws:iam::123456789012:user/username"
-# }
+# CDK CLI確認
+cdk --version   # 2.x.x 以上
 ```
 
-#### 必要な権限の確認
-以下の権限が必要です：
-- `ec2:*` - EC2リソースの作成・管理
-- `rds:*` - RDSリソースの作成・管理
-- `s3:*` - S3バケットの作成・管理
-- `iam:*` - IAMロール・ポリシーの作成
-- `secretsmanager:*` - Secrets Managerの操作
-- `cloudformation:*` - CloudFormationスタックの管理
-
-### 2. 開発環境の準備
-
-#### Node.jsのバージョン確認
-```bash
-node --version  # v18.0.0以上が必要
-npm --version   # v8.0.0以上が必要
-```
-
-#### CDK CLIのインストール
-```bash
-npm install -g aws-cdk
-cdk --version
-```
-
-## ステップバイステップデプロイメント
-
-### Step 1: プロジェクトのセットアップ
+### 2. プロジェクトのセットアップ
 
 ```bash
-# プロジェクトディレクトリに移動
+# リポジトリのクローン
+git clone <repository-url>
 cd aws-rds-latency-test
 
 # 依存関係のインストール
 npm install
 
-# TypeScriptのコンパイル
+# TypeScriptのビルド
 npm run build
-```
 
-### Step 2: CDKブートストラップ
-
-```bash
-# ブートストラップの実行（初回のみ）
-npm run bootstrap
-
-# または手動で
-cdk bootstrap aws://ACCOUNT-ID/ap-northeast-1
-```
-
-### Step 3: 設定の確認・カスタマイズ
-
-#### デフォルト設定の確認
-```bash
+# 設定ファイルの確認
 cat config/default.json
 ```
 
-#### 必要に応じて設定をカスタマイズ
-```json
-{
-  "region": "ap-northeast-1",
-  "availabilityZones": ["ap-northeast-1c", "ap-northeast-1d"],
-  "instanceType": "t3.micro",
-  "dbInstanceClass": "db.t3.micro",
-  "measurementCycles": 100,
-  "measurementsPerCycle": 10,
-  "testQuery": "SELECT 1;"
-}
+### 3. AWS環境の準備
+
+```bash
+# AWS認証情報の設定（未設定の場合）
+aws configure
+
+# リージョンの確認
+aws configure get region  # ap-northeast-1 であることを確認
+
+# CDKブートストラップ（初回のみ）
+npm run bootstrap
+
+# または手動で
+cdk bootstrap aws://$(aws sts get-caller-identity --query Account --output text)/ap-northeast-1
 ```
 
-### Step 4: インフラストラクチャのデプロイ
+## デプロイメント手順
 
-#### 推奨：自動デプロイスクリプトの使用
+### オプション1: 自動デプロイ（推奨）
+
 ```bash
 # 全スタックの自動デプロイ
 npm run deploy
+
+# デプロイ状況の確認
+npm run outputs
 ```
 
-#### 手動デプロイ（詳細制御が必要な場合）
+### オプション2: 手動デプロイ
+
+#### ステップ1: ネットワークスタックのデプロイ
+
 ```bash
-# 1. ネットワークスタック
+# ネットワークインフラの作成
 npx cdk deploy RdsLatencyTestNetworkStack
 
-# 2. ストレージスタック
-npx cdk deploy RdsLatencyTestStorageStack
-
-# 3. データベーススタック
-npx cdk deploy RdsLatencyTestDatabaseStack
-
-# 4. コンピュートスタック
-npx cdk deploy RdsLatencyTestComputeStack
+# 作成されるリソース:
+# - VPC (10.0.0.0/16)
+# - パブリックサブネット (ap-northeast-1c)
+# - プライベートサブネット (ap-northeast-1c, ap-northeast-1d)
+# - インターネットゲートウェイ
+# - ルートテーブル
+# - セキュリティグループ
 ```
 
-### Step 5: デプロイメント結果の確認
+#### ステップ2: ストレージスタックのデプロイ
 
-#### スタック出力値の確認
 ```bash
-# 全スタックの出力値を表示
+# S3バケットの作成
+npx cdk deploy RdsLatencyTestStorageStack
+
+# 作成されるリソース:
+# - S3バケット（測定結果保存用）
+# - バケットポリシー
+# - 暗号化設定
+```
+
+#### ステップ3: データベーススタックのデプロイ
+
+```bash
+# RDSインスタンスの作成
+npx cdk deploy RdsLatencyTestDatabaseStack
+
+# 作成されるリソース:
+# - RDS PostgreSQL (ap-northeast-1c)
+# - RDS PostgreSQL (ap-northeast-1d)
+# - DBサブネットグループ
+# - DBパラメータグループ
+# - Secrets Manager（認証情報）
+
+# 注意: RDSインスタンスの作成には10-15分かかります
+```
+
+#### ステップ4: コンピュートスタックのデプロイ
+
+```bash
+# EC2インスタンスの作成
+npx cdk deploy RdsLatencyTestComputeStack
+
+# 作成されるリソース:
+# - EC2インスタンス (t3.micro)
+# - IAMロール（SSM権限付き）
+# - インスタンスプロファイル
+# - User Dataスクリプト
+```
+
+### デプロイ後の確認
+
+```bash
+# 全スタックの状態確認
+aws cloudformation list-stacks --stack-status-filter CREATE_COMPLETE
+
+# 出力値の確認
 npm run outputs
 
 # または個別確認
-aws cloudformation describe-stacks --stack-name RdsLatencyTestNetworkStack \
+aws cloudformation describe-stacks --stack-name RdsLatencyTestComputeStack \
   --query 'Stacks[0].Outputs'
 ```
 
-#### 重要な出力値
-- **VpcId**: 作成されたVPCのID
-- **EC2InstanceId**: 測定用EC2インスタンスのID
-- **RDSInstance1Endpoint**: 同一AZのRDSエンドポイント
-- **RDSInstance2Endpoint**: 異なるAZのRDSエンドポイント
-- **ResultsBucketName**: 結果保存用S3バケット名
+## 測定アプリケーションのデプロイ
 
-### Step 6: RDSインスタンスの起動待ち
+### 自動デプロイ
 
 ```bash
-# RDSインスタンスの状態確認
-aws rds describe-db-instances \
-  --query 'DBInstances[*].[DBInstanceIdentifier,DBInstanceStatus]' \
-  --output table
-
-# 両方のインスタンスが'available'になるまで待機（5-10分程度）
-```
-
-### Step 7: 測定アプリケーションのデプロイ
-
-```bash
-# EC2インスタンスに測定アプリケーションをコピー
+# 測定アプリケーションの自動デプロイ
 ./scripts/copy-app-to-ec2.sh
+
+# デプロイ内容:
+# - Python測定スクリプトのコピー
+# - 依存関係のインストール
+# - 実行権限の設定
+# - ログディレクトリの作成
 ```
 
-## デプロイメント後の検証
+### 手動デプロイ
 
-### 1. インフラストラクチャの検証
-
-#### VPCとサブネットの確認
 ```bash
-# VPCの確認
-aws ec2 describe-vpcs --filters "Name=tag:Project,Values=RdsLatencyTest"
-
-# サブネットの確認
-aws ec2 describe-subnets --filters "Name=tag:Project,Values=RdsLatencyTest"
-```
-
-#### セキュリティグループの確認
-```bash
-# セキュリティグループの確認
-aws ec2 describe-security-groups --filters "Name=tag:Project,Values=RdsLatencyTest"
-```
-
-#### EC2インスタンスの確認
-```bash
-# インスタンスの状態確認
+# EC2インスタンスIDの取得
 INSTANCE_ID=$(aws cloudformation describe-stacks \
   --stack-name RdsLatencyTestComputeStack \
   --query 'Stacks[0].Outputs[?OutputKey==`EC2InstanceId`].OutputValue' \
   --output text)
 
-aws ec2 describe-instances --instance-ids $INSTANCE_ID
-```
-
-### 2. データベース接続の検証
-
-#### RDSインスタンスの状態確認
-```bash
-# RDSインスタンスの詳細確認
-aws rds describe-db-instances \
-  --query 'DBInstances[*].[DBInstanceIdentifier,DBInstanceStatus,AvailabilityZone,Endpoint.Address]' \
-  --output table
-```
-
-#### 接続テスト
-```bash
-# EC2インスタンスに接続
+# SSMセッション開始
 aws ssm start-session --target $INSTANCE_ID
 
-# インスタンス内で接続テスト
-python3 -c "
-import psycopg2
-import boto3
-import json
+# インスタンス内での作業
+sudo mkdir -p /opt/latency-test
+sudo chown ec2-user:ec2-user /opt/latency-test
 
-# Secrets Managerから認証情報を取得
-secrets_client = boto3.client('secretsmanager', region_name='ap-northeast-1')
-response = secrets_client.get_secret_value(SecretId='DBCredentials')
-credentials = json.loads(response['SecretString'])
+# ローカルからファイルをコピー（別ターミナル）
+scp -r src/measurement-app/* ec2-user@$INSTANCE_ID:/opt/latency-test/
 
+# 依存関係のインストール（Amazon Linux 2023）
+sudo yum update -y
+sudo yum install -y python3-pip postgresql15 gcc python3-devel
+pip3 install --upgrade pip
+pip3 install boto3 psycopg2-binary requests urllib3 botocore
+pip3 install certifi charset-normalizer idna
+
+# Python モジュールのインストール確認
+python3 -c "import boto3, psycopg2, requests, json, csv, logging, os, time, statistics, asyncio, concurrent.futures; print('All required Python modules are available')"
+
+# 実行権限の設定
+chmod +x /opt/latency-test/*.py
+```
+
+## 設定のカスタマイズ
+
+### 環境変数による設定
+
+```bash
+# デプロイ前に環境変数を設定
+export CDK_DEFAULT_REGION=ap-northeast-1
+export MEASUREMENT_CYCLES=50
+export MEASUREMENTS_PER_CYCLE=5
+
+# カスタム設定でデプロイ
+npm run deploy
+```
+
+### 設定ファイルの編集
+
+```bash
+# 設定ファイルの編集
+vim config/default.json
+
+# 設定例
+{
+  "region": "ap-northeast-1",
+  "availabilityZones": ["ap-northeast-1c", "ap-northeast-1d"],
+  "instanceType": "t3.small",
+  "dbInstanceClass": "db.t3.small",
+  "measurementCycles": 200,
+  "measurementsPerCycle": 20,
+  "testQuery": "SELECT pg_sleep(0.001); SELECT 1;"
+}
+```
+
+### CDKコンテキストの設定
+
+```bash
+# cdk.json の編集
+vim cdk.json
+
+# コンテキスト設定例
+{
+  "context": {
+    "region": "ap-northeast-1",
+    "availabilityZones": ["ap-northeast-1c", "ap-northeast-1d"],
+    "instanceType": "t3.micro"
+  }
+}
+```
+
+## デプロイメント検証
+
+### インフラストラクチャの検証
+
+```bash
+# ネットワーク接続性テスト
+npm run test:infrastructure
+
+# または手動検証
+./scripts/validate-network.py
+
+# 期待される結果:
+# ✓ VPC作成済み
+# ✓ サブネット作成済み
+# ✓ インターネットゲートウェイ設定済み
+# ✓ ルートテーブル設定済み
+# ✓ セキュリティグループ設定済み
+```
+
+### データベース接続の検証
+
+```bash
 # RDS接続テスト
-try:
-    conn = psycopg2.connect(
-        host='RDS_ENDPOINT',  # 実際のエンドポイントに置き換え
-        database='latencytest',
-        user=credentials['username'],
-        password=credentials['password']
-    )
-    print('Connection successful')
-    conn.close()
-except Exception as e:
-    print(f'Connection failed: {e}')
-"
-```
-
-### 3. S3バケットの検証
-
-```bash
-# S3バケットの確認
-BUCKET_NAME=$(aws cloudformation describe-stacks \
-  --stack-name RdsLatencyTestStorageStack \
-  --query 'Stacks[0].Outputs[?OutputKey==`ResultsBucketName`].OutputValue' \
-  --output text)
-
-aws s3 ls s3://$BUCKET_NAME/
-```
-
-## 初回テスト実行
-
-### 1. 測定アプリケーションの実行
-
-```bash
-# EC2インスタンスに接続
 aws ssm start-session --target $INSTANCE_ID
 
-# テスト実行（小規模テスト）
-export MEASUREMENT_CYCLES=2
-export MEASUREMENTS_PER_CYCLE=3
-sudo -u ec2-user -E /opt/latency-test/run_test.sh
+# インスタンス内で
+python3 /opt/latency-test/simple_test.py
+
+# 期待される結果:
+# ✓ AWS S3 connection: OK
+# ✓ AWS Secrets Manager connection: OK
+# ✓ Database credentials accessible
 ```
 
-### 2. 結果の確認
+### SSM接続の検証
 
 ```bash
-# S3に結果がアップロードされているか確認
-aws s3 ls s3://$BUCKET_NAME/ --recursive
+# SSM接続テスト
+./scripts/test-ssm-connection.py
 
-# 結果ファイルのダウンロード
-mkdir -p ./test-results
-aws s3 cp s3://$BUCKET_NAME/ ./test-results/ --recursive
+# または手動テスト
+aws ssm describe-instance-information \
+  --filters "Key=InstanceIds,Values=$INSTANCE_ID"
 
-# 結果の確認
-ls -la ./test-results/
-head ./test-results/rds_latency_test_detailed_*.csv
+# 期待される結果:
+# ✓ SSMエージェント接続済み
+# ✓ IAMロール設定済み
+# ✓ AmazonSSMManagedInstanceCore ポリシー適用済み
+```
+
+### エンドツーエンドテスト
+
+```bash
+# 統合テスト実行
+npm run test:integration
+
+# または手動テスト
+aws ssm start-session --target $INSTANCE_ID
+sudo -u ec2-user /opt/latency-test/test_orchestrator.py --dry-run
+
+# 期待される結果:
+# ✓ データベース接続成功
+# ✓ 測定ロジック動作確認
+# ✓ S3アップロード権限確認
+# ✓ ログ出力確認
 ```
 
 ## トラブルシューティング
 
-### よくある問題と解決方法
+### デプロイエラー
 
-#### 1. CDKデプロイエラー
+#### 1. CDKブートストラップエラー
 
-**エラー**: `Need to perform AWS calls for account XXX, but no credentials configured`
 ```bash
+# エラー例
+Error: Need to perform AWS CDK bootstrap
+
 # 解決方法
-aws configure
-# または
-export AWS_ACCESS_KEY_ID=your-access-key
-export AWS_SECRET_ACCESS_KEY=your-secret-key
-export AWS_DEFAULT_REGION=ap-northeast-1
+cdk bootstrap aws://$(aws sts get-caller-identity --query Account --output text)/ap-northeast-1
+
+# 確認
+aws cloudformation describe-stacks --stack-name CDKToolkit
 ```
 
-**エラー**: `This stack uses assets, so the toolkit stack must be deployed`
+#### 2. 権限不足エラー
+
 ```bash
+# エラー例
+AccessDenied: User is not authorized to perform: iam:CreateRole
+
 # 解決方法
-cdk bootstrap
+# IAMユーザーに管理者権限を付与するか、必要な権限を個別に付与
+aws iam attach-user-policy --user-name <username> --policy-arn arn:aws:iam::aws:policy/AdministratorAccess
+```
+
+#### 3. リソース制限エラー
+
+```bash
+# エラー例
+LimitExceeded: You have reached the limit for VPCs
+
+# 解決方法
+# 不要なVPCを削除するか、制限緩和を申請
+aws ec2 describe-vpcs --query 'Vpcs[?State==`available`]'
+```
+
+#### 4. AZ可用性エラー
+
+```bash
+# エラー例
+InvalidParameterValue: Availability zone ap-northeast-1d is not supported
+
+# 解決方法
+# 利用可能なAZを確認して設定を変更
+aws ec2 describe-availability-zones --region ap-northeast-1
+
+# config/default.json を更新
+{
+  "availabilityZones": ["ap-northeast-1a", "ap-northeast-1c"]
+}
+```
+
+### デプロイ後のトラブルシューティング
+
+#### 1. EC2インスタンスにSSM接続できない
+
+```bash
+# 原因確認
+aws ssm describe-instance-information --filters "Key=InstanceIds,Values=$INSTANCE_ID"
+
+# 解決方法
+# 1. IAMロールの確認
+aws iam get-role --role-name EC2InstanceRole
+aws iam list-attached-role-policies --role-name EC2InstanceRole
+
+# 2. SSMエージェントの再起動
+aws ssm send-command \
+  --instance-ids $INSTANCE_ID \
+  --document-name "AWS-RunShellScript" \
+  --parameters 'commands=["sudo systemctl restart amazon-ssm-agent"]'
 ```
 
 #### 2. RDS接続エラー
 
-**エラー**: `could not connect to server: Connection timed out`
 ```bash
 # セキュリティグループの確認
-aws ec2 describe-security-groups --group-ids sg-xxxxx
+aws ec2 describe-security-groups --group-names RDSSecurityGroup
 
 # RDSインスタンスの状態確認
-aws rds describe-db-instances --db-instance-identifier your-instance-id
+aws rds describe-db-instances --query 'DBInstances[*].[DBInstanceIdentifier,DBInstanceStatus,Endpoint.Address]'
+
+# 接続テスト
+aws ssm start-session --target $INSTANCE_ID
+telnet <rds-endpoint> 5432
 ```
 
-#### 3. S3アクセスエラー
+#### 3. S3アップロードエラー
 
-**エラー**: `Access Denied`
 ```bash
-# IAMロールの権限確認
+# IAM権限の確認
 aws iam get-role-policy --role-name EC2InstanceRole --policy-name S3AccessPolicy
 
-# バケットポリシーの確認
-aws s3api get-bucket-policy --bucket $BUCKET_NAME
+# S3バケットの確認
+aws s3 ls s3://<bucket-name>
+
+# 手動アップロードテスト
+aws s3 cp test.txt s3://<bucket-name>/test.txt
 ```
 
-#### 4. Session Manager接続エラー
+#### 4. Python モジュールエラー
 
-**エラー**: `TargetNotConnected`
 ```bash
-# SSMエージェントの状態確認
-aws ssm describe-instance-information --filters "Key=InstanceIds,Values=$INSTANCE_ID"
+# エラー例
+ModuleNotFoundError: No module named 'boto3'
 
-# EC2インスタンスの再起動
-aws ec2 reboot-instances --instance-ids $INSTANCE_ID
-```
+# 解決方法
+# EC2インスタンス内で
+sudo yum install -y python3-pip gcc python3-devel
+pip3 install --upgrade pip
+pip3 install boto3 psycopg2-binary requests
 
-### ログの確認方法
+# モジュールの確認
+python3 -c "import boto3; print('boto3 version:', boto3.__version__)"
+python3 -c "import psycopg2; print('psycopg2 available')"
 
-#### CloudWatch Logs
-```bash
-# ロググループの確認
-aws logs describe-log-groups --log-group-name-prefix "/aws/ec2/latency-test"
-
-# 最新のログを表示
-aws logs tail /aws/ec2/latency-test --follow
-```
-
-#### EC2インスタンスのローカルログ
-```bash
-# Session Managerで接続後
-sudo tail -f /var/log/latency-test/test_orchestrator.log
-sudo tail -f /var/log/cloud-init-output.log
+# 測定アプリケーションの動作確認
+python3 /opt/latency-test/simple_test.py
 ```
 
 ## パフォーマンス最適化
 
-### 1. インスタンスタイプの調整
+### インスタンスサイズの調整
 
-より高いパフォーマンスが必要な場合：
-```json
+```bash
+# より大きなインスタンスタイプに変更
+# config/default.json
 {
-  "instanceType": "t3.small",  // または t3.medium
-  "dbInstanceClass": "db.t3.small"
+  "instanceType": "t3.medium",
+  "dbInstanceClass": "db.t3.medium"
+}
+
+# 再デプロイ
+npm run deploy
+```
+
+### 測定パラメータの調整
+
+```bash
+# 測定回数の調整
+export MEASUREMENT_CYCLES=50
+export MEASUREMENTS_PER_CYCLE=5
+
+# または設定ファイルで
+{
+  "measurementCycles": 50,
+  "measurementsPerCycle": 5
 }
 ```
 
-### 2. 測定パラメータの調整
+### ネットワーク最適化
 
 ```bash
-# より詳細な測定
-export MEASUREMENT_CYCLES=200
-export MEASUREMENTS_PER_CYCLE=20
-
-# より高速な測定
-export MEASUREMENT_CYCLES=50
-export MEASUREMENTS_PER_CYCLE=5
+# Enhanced Networkingの有効化（対応インスタンスタイプの場合）
+# compute-stack.ts で設定
+new ec2.Instance(this, 'EC2Instance', {
+  // ...
+  userData: ec2.UserData.forLinux(),
+  // Enhanced Networking設定
+});
 ```
-
-### 3. 並列実行の最適化
-
-測定アプリケーションは自動的に両方のRDSインスタンスに対して並列実行しますが、必要に応じてコードを調整できます。
 
 ## セキュリティ強化
 
-### 1. ネットワークアクセスの制限
+### セキュリティグループの最適化
 
 ```bash
-# 特定のIPからのSSHアクセスのみ許可
-aws ec2 authorize-security-group-ingress \
-  --group-id sg-xxxxx \
+# 最小権限の原則に基づく設定確認
+aws ec2 describe-security-groups --group-names EC2SecurityGroup RDSSecurityGroup
+
+# 不要なルールの削除
+aws ec2 revoke-security-group-ingress \
+  --group-id sg-xxxxxxxxx \
   --protocol tcp \
   --port 22 \
-  --cidr YOUR_IP/32
+  --cidr 0.0.0.0/0
 ```
 
-### 2. 暗号化の確認
+### 暗号化の確認
 
 ```bash
 # RDS暗号化の確認
-aws rds describe-db-instances \
-  --query 'DBInstances[*].[DBInstanceIdentifier,StorageEncrypted]'
+aws rds describe-db-instances --query 'DBInstances[*].[DBInstanceIdentifier,StorageEncrypted]'
 
 # S3暗号化の確認
-aws s3api get-bucket-encryption --bucket $BUCKET_NAME
+aws s3api get-bucket-encryption --bucket <bucket-name>
 ```
 
-## 本番環境への適用
+## モニタリング設定
 
-### 1. 環境分離
+### CloudWatch Logsの設定
 
 ```bash
-# 本番環境用の設定ファイル作成
-cp config/default.json config/production.json
+# ログストリームの確認
+aws logs describe-log-groups --log-group-name-prefix "/aws/ec2/latency-test"
 
-# 本番環境固有の設定を適用
-# - より大きなインスタンスタイプ
-# - 追加のセキュリティ設定
-# - バックアップ設定
+# ログの監視
+aws logs tail /aws/ec2/latency-test --follow
 ```
 
-### 2. 監視とアラート
+### アラームの設定
 
 ```bash
-# CloudWatchアラームの設定
+# CloudWatchアラームの作成例
 aws cloudwatch put-metric-alarm \
   --alarm-name "RDS-HighLatency" \
-  --alarm-description "RDS latency is too high" \
-  --metric-name "DatabaseConnections" \
-  --namespace "AWS/RDS" \
+  --alarm-description "RDS latency is high" \
+  --metric-name DatabaseConnections \
+  --namespace AWS/RDS \
   --statistic Average \
   --period 300 \
   --threshold 100 \
   --comparison-operator GreaterThanThreshold
 ```
 
-### 3. 自動化
+## バックアップとリストア
+
+### 設定のバックアップ
 
 ```bash
-# 定期実行のためのcronジョブ設定
-# EC2インスタンス内で
-echo "0 */6 * * * /opt/latency-test/run_test.sh" | sudo crontab -u ec2-user -
+# CDKテンプレートのエクスポート
+cdk synth > backup/cloudformation-template.yaml
+
+# 設定ファイルのバックアップ
+cp -r config/ backup/config/
+cp cdk.json backup/
 ```
 
-このガイドに従って、AWS RDS Latency Testシステムを安全かつ効率的にデプロイできます。
+### 災害復旧手順
+
+```bash
+# 1. 設定の復元
+cp -r backup/config/ config/
+cp backup/cdk.json cdk.json
+
+# 2. 依存関係の再インストール
+npm install
+
+# 3. 再デプロイ
+npm run deploy
+```
+
+## 次のステップ
+
+デプロイが完了したら、以下のドキュメントを参照してください：
+
+- [測定結果の解釈ガイド](results-interpretation.md) - 測定結果の分析方法
+- [README.md](../README.md) - 基本的な使用方法
+- [SSM設定とトラブルシューティング](#ssm設定とトラブルシューティング) - SSM関連の詳細設定
+
+---
+
+**注意**: このガイドは本番環境での使用を想定していません。本番環境にデプロイする場合は、セキュリティ、可用性、パフォーマンスの要件を十分に検討してください。

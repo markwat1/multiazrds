@@ -25,7 +25,10 @@ export class ComputeStack extends cdk.Stack {
     // EC2インスタンス用IAMロール
     this.instanceRole = new iam.Role(this, 'EC2InstanceRole', {
       assumedBy: new iam.ServicePrincipal('ec2.amazonaws.com'),
-      description: 'IAM role for EC2 instance running latency tests'
+      description: 'IAM role for EC2 instance running latency tests',
+      managedPolicies: [
+        iam.ManagedPolicy.fromAwsManagedPolicyName('AmazonSSMManagedInstanceCore')
+      ]
     });
 
     // S3書き込み権限
@@ -69,24 +72,11 @@ export class ComputeStack extends cdk.Stack {
       ]
     });
 
-    // Systems Manager権限（セッションマネージャー用）
-    const ssmPolicy = new iam.PolicyStatement({
-      effect: iam.Effect.ALLOW,
-      actions: [
-        'ssm:UpdateInstanceInformation',
-        'ssmmessages:CreateControlChannel',
-        'ssmmessages:CreateDataChannel',
-        'ssmmessages:OpenControlChannel',
-        'ssmmessages:OpenDataChannel'
-      ],
-      resources: ['*']
-    });
-
     // ポリシーをロールに追加
     this.instanceRole.addToPolicy(s3Policy);
     this.instanceRole.addToPolicy(secretsManagerPolicy);
     this.instanceRole.addToPolicy(cloudWatchLogsPolicy);
-    this.instanceRole.addToPolicy(ssmPolicy);
+    // Note: SSM permissions are provided by the AmazonSSMManagedInstanceCore managed policy
 
     // インスタンスプロファイル
     const instanceProfile = new iam.CfnInstanceProfile(this, 'EC2InstanceProfile', {
@@ -103,10 +93,16 @@ export class ComputeStack extends cdk.Stack {
       'yum update -y',
       
       // 必要なパッケージのインストール
-      'yum install -y python3 python3-pip postgresql15 awscli',
+      'yum install -y python3 python3-pip postgresql15 awscli gcc python3-devel',
       
-      // Python依存関係のインストール
-      'pip3 install boto3 psycopg2-binary',
+      // Python依存関係のインストール（Amazon Linux 2023用）
+      'pip3 install --upgrade pip',
+      'pip3 install boto3 psycopg2-binary requests urllib3 botocore',
+      
+      // 標準ライブラリの確認（Python 3.9+では大部分が標準で含まれる）
+      // asyncio, concurrent.futures, dataclasses, typing は Python 3.9+ で標準
+      // 追加で必要になる可能性があるモジュール
+      'pip3 install certifi charset-normalizer idna',
       
       // CloudWatch Logsエージェントのインストール
       'yum install -y amazon-cloudwatch-agent',
@@ -154,6 +150,10 @@ export class ComputeStack extends cdk.Stack {
       'systemctl enable amazon-ssm-agent',
       'systemctl start amazon-ssm-agent',
       
+      // Python モジュールのインストール確認
+      'echo "Verifying Python module installation..."',
+      'python3 -c "import boto3, psycopg2, requests, json, csv, logging, os, time, statistics, asyncio, concurrent.futures; print(\\"All required Python modules are available\\")"',
+      
       // 測定アプリケーションのセットアップ
       'echo "Setting up measurement application..."',
       
@@ -177,6 +177,61 @@ export class ComputeStack extends cdk.Stack {
       'python3 rds_latency_test.py',
       'SCRIPT_EOF',
       
+      // 依存関係確認スクリプトの作成
+      'cat > /opt/latency-test/check_dependencies.py << "PYTHON_EOF"',
+      '#!/usr/bin/env python3',
+      'import sys',
+      '',
+      'def check_module(module_name, import_name=None):',
+      '    """モジュールのインポートをチェック"""',
+      '    if import_name is None:',
+      '        import_name = module_name',
+      '    try:',
+      '        __import__(import_name)',
+      '        print(f"✓ {module_name}: OK")',
+      '        return True',
+      '    except ImportError as e:',
+      '        print(f"✗ {module_name}: {e}")',
+      '        return False',
+      '',
+      'def main():',
+      '    print("=== Python Dependencies Check ===")',
+      '    modules = [',
+      '        ("boto3", "boto3"),',
+      '        ("psycopg2", "psycopg2"),',
+      '        ("requests", "requests"),',
+      '        ("json", "json"),',
+      '        ("csv", "csv"),',
+      '        ("logging", "logging"),',
+      '        ("os", "os"),',
+      '        ("time", "time"),',
+      '        ("statistics", "statistics"),',
+      '        ("asyncio", "asyncio"),',
+      '        ("concurrent.futures", "concurrent.futures"),',
+      '        ("dataclasses", "dataclasses"),',
+      '        ("typing", "typing"),',
+      '        ("datetime", "datetime"),',
+      '        ("contextlib", "contextlib")',
+      '    ]',
+      '    ',
+      '    success_count = 0',
+      '    for module_name, import_name in modules:',
+      '        if check_module(module_name, import_name):',
+      '            success_count += 1',
+      '    ',
+      '    print(f"\\nResult: {success_count}/{len(modules)} modules available")',
+      '    ',
+      '    if success_count == len(modules):',
+      '        print("✓ All dependencies are satisfied")',
+      '        return 0',
+      '    else:',
+      '        print("✗ Some dependencies are missing")',
+      '        return 1',
+      '',
+      'if __name__ == "__main__":',
+      '    sys.exit(main())',
+      'PYTHON_EOF',
+      '',
       // 簡単なテストスクリプトの作成
       'cat > /opt/latency-test/simple_test.py << "PYTHON_EOF"',
       '#!/usr/bin/env python3',
@@ -362,7 +417,12 @@ export class ComputeStack extends cdk.Stack {
       'chmod +x /opt/latency-test/run_test.sh',
       'chmod +x /opt/latency-test/simple_test.py',
       'chmod +x /opt/latency-test/rds_latency_test.py',
+      'chmod +x /opt/latency-test/check_dependencies.py',
       'chown -R ec2-user:ec2-user /opt/latency-test',
+      
+      // 依存関係の最終確認
+      'echo "Running final dependency check..."',
+      'python3 /opt/latency-test/check_dependencies.py',
       
       'echo "Measurement application setup completed"'
     );

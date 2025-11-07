@@ -1,0 +1,1 @@
+{"root":["./src/app.ts","./src/config/test-config.ts","./src/stacks/compute-stack.ts","./src/stacks/database-stack.ts","./src/stacks/network-stack.ts","./src/stacks/storage-stack.ts","./src/utils/network-validator.ts"],"version":"5.9.3"}

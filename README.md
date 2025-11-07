@@ -96,6 +96,9 @@ npm run deploy:quick
 # EC2インスタンスに接続
 aws ssm start-session --target <instance-id>
 
+# 依存関係の確認
+sudo -u ec2-user python3 /opt/latency-test/check_dependencies.py
+
 # テストの実行
 sudo -u ec2-user /opt/latency-test/run_test.sh
 ```
@@ -240,6 +243,14 @@ aws iam get-role-policy --role-name EC2InstanceRole --policy-name S3AccessPolicy
 aws ssm describe-instance-information
 ```
 
+### 詳細なトラブルシューティング
+
+問題の詳細な解決方法については、以下のガイドを参照してください：
+
+- **[SSM設定とトラブルシューティング](docs/ssm-troubleshooting.md)** - Session Manager接続の問題
+- **[ネットワーク設定とトラブルシューティング](docs/network-troubleshooting.md)** - VPC、サブネット、ルーティングの問題
+- **[デプロイメントガイド](docs/deployment-guide.md)** - デプロイ時の問題と詳細手順
+
 ### ログの確認
 
 #### CloudWatch Logs
@@ -350,6 +361,21 @@ npx cdk destroy --all
 3. **ネットワーク監視**: VPC Flow Logsでネットワークトラフィックを監視
 4. **定期的な更新**: 依存関係とAMIの定期的な更新
 
+## ドキュメント
+
+### 詳細ガイド
+
+- **[デプロイメントガイド](docs/deployment-guide.md)** - 詳細なデプロイ手順と前提条件
+- **[測定結果の解釈ガイド](docs/results-interpretation.md)** - 測定結果の読み方と分析方法
+- **[SSM設定とトラブルシューティング](docs/ssm-troubleshooting.md)** - Systems Manager の設定と問題解決
+- **[ネットワーク設定とトラブルシューティング](docs/network-troubleshooting.md)** - VPC、ネットワーク関連の設定と問題解決
+
+### 設計ドキュメント
+
+- **[要件書](.kiro/specs/aws-rds-latency-test/requirements.md)** - システム要件の詳細
+- **[設計書](.kiro/specs/aws-rds-latency-test/design.md)** - アーキテクチャと技術設計
+- **[実装計画](.kiro/specs/aws-rds-latency-test/tasks.md)** - 実装タスクの詳細
+
 ## 貢献
 
 ### 開発環境のセットアップ
@@ -387,7 +413,11 @@ npm run test:coverage
 
 ## サポート
 
-問題や質問がある場合は、GitHubのIssuesを使用してください。
+問題や質問がある場合は、以下のリソースを参照してください：
+
+1. **[トラブルシューティングガイド](#トラブルシューティング)** - よくある問題の解決方法
+2. **[詳細ドキュメント](#ドキュメント)** - 各種設定と運用ガイド
+3. **GitHubのIssues** - 新しい問題や機能要求
 
 ---
 

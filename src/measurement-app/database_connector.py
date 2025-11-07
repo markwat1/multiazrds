@@ -4,8 +4,32 @@
 PostgreSQL接続の管理、接続プール、エラーハンドリングを提供
 """
 
-import psycopg2
-import psycopg2.pool
+# Import psycopg2 with fallback for testing
+try:
+    import psycopg2
+    import psycopg2.pool
+    PSYCOPG2_AVAILABLE = True
+except ImportError:
+    # Create mock objects for testing
+    class MockPsycopg2:
+        class Error(Exception):
+            pass
+        class OperationalError(Exception):
+            pass
+        class DatabaseError(Exception):
+            pass
+        
+        @staticmethod
+        def connect(*args, **kwargs):
+            raise ImportError("psycopg2 not available")
+    
+    class MockPool:
+        pass
+    
+    psycopg2 = MockPsycopg2()
+    psycopg2.pool = MockPool()
+    PSYCOPG2_AVAILABLE = False
+
 import json
 import boto3
 import logging

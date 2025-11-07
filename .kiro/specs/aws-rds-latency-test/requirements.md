@@ -13,6 +13,12 @@ AWS CDKを使用してマルチAZ環境でのRDSアクセス速度を検証す�
 - **Query_Executor**: EC2上でSQLクエリを実行し測定を行うアプリケーション
 - **S3_Bucket**: 測定結果を保存するS3バケット
 - **Measurement_Cycle**: 10回の測定を1セットとする測定サイクル
+- **SSM_Service**: AWS Systems Manager サービス
+- **IAM_Role**: EC2インスタンスに割り当てられるIAMロール
+- **AmazonSSMManagedInstanceCore**: SSMアクセスに必要なAWS管理ポリシー
+- **Internet_Gateway**: VPCからインターネットへのアクセスを提供するゲートウェイ
+- **Route_Table**: ネットワークトラフィックのルーティングを制御するテーブル
+- **Public_Subnet**: インターネットゲートウェイへのルートを持つサブネット
 
 ## 要件
 
@@ -23,10 +29,13 @@ AWS CDKを使用してマルチAZ環境でのRDSアクセス速度を検証す�
 #### 受け入れ基準
 
 1. THE Test_System SHALL ap-northeast-1リージョンにVPCとサブネットを作成する
-2. THE Test_System SHALL ap-northeast-1cにEC2インスタンスを配置する
-3. THE Test_System SHALL ap-northeast-1cとap-northeast-1dにRDS PostgreSQLインスタンスを配置する
-4. THE Test_System SHALL 測定結果を保存するS3バケットを作成する
-5. THE Test_System SHALL EC2からRDSへの接続に必要なセキュリティグループを設定する
+2. THE Test_System SHALL Internet_Gatewayを作成してVPCにアタッチする
+3. THE Test_System SHALL Public_SubnetからInternet_Gatewayへのルートを含むRoute_Tableを作成する
+4. THE Test_System SHALL ap-northeast-1cのPublic_SubnetにEC2インスタンスを配置する
+5. THE Test_System SHALL ap-northeast-1cとap-northeast-1dにRDS PostgreSQLインスタンスを配置する
+6. THE Test_System SHALL 測定結果を保存するS3バケットを作成する
+7. THE Test_System SHALL EC2からRDSへの接続に必要なセキュリティグループを設定する
+8. THE Test_System SHALL EC2_InstanceのIAM_RoleにAmazonSSMManagedInstanceCoreポリシーをアタッチする
 
 ### 要件2
 
@@ -53,6 +62,30 @@ AWS CDKを使用してマルチAZ環境でのRDSアクセス速度を検証す�
 5. THE Test_System SHALL ファイル名に実行日時を含めて一意性を保証する
 
 ### 要件4
+
+**ユーザーストーリー:** システム管理者として、EC2インスタンスをSSMで管理したいので、適切なIAM権限が自動的に設定されるようにしたい
+
+#### 受け入れ基準
+
+1. WHEN EC2_Instanceが作成される時、THE Test_System SHALL IAM_RoleにAmazonSSMManagedInstanceCorePolicyをアタッチする
+2. THE Test_System SHALL SSM_Serviceへのアクセス権限エラーを防ぐ
+3. THE Test_System SHALL EC2_InstanceがSSM_Serviceと通信できることを保証する
+4. THE Test_System SHALL 最小権限の原則に従ってSSM権限のみを付与する
+5. WHEN スタックがデプロイされる時、THE Test_System SHALL SSMポリシーアタッチメントの成功を確認する
+
+### 要件5
+
+**ユーザーストーリー:** ネットワークエンジニアとして、EC2インスタンスがインターネットにアクセスできるようにしたいので、適切なルーティング設定が自動的に構成されるようにしたい
+
+#### 受け入れ基準
+
+1. THE Test_System SHALL Public_SubnetにInternet_Gatewayへのデフォルトルート（0.0.0.0/0）を設定する
+2. THE Test_System SHALL Route_TableをPublic_Subnetに関連付ける
+3. WHEN EC2_Instanceが起動される時、THE EC2_Instance SHALL インターネットへのアクセスが可能である
+4. THE Test_System SHALL EC2_InstanceがS3_ServiceとSSM_Serviceにアクセスできることを保証する
+5. THE Test_System SHALL ネットワーク接続の問題を防ぐためのルーティング設定を検証する
+
+### 要件6
 
 **ユーザーストーリー:** システム管理者として、テスト環境を簡単にデプロイ・削除したいので、CDKによる自動化されたインフラ管理を使用できるようにしたい
 
